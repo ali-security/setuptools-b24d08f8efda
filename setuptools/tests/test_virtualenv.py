@@ -85,7 +85,7 @@ def _get_pip_versions():
         mark('pip==18.1', issue2599),
         mark('pip==19.3.1', pytest.mark.xfail(reason='pypa/pip#6599')),
         'pip==20.0.2',
-        'https://github.com/pypa/pip/archive/main.zip',
+        'https://github.com/pypa/pip/archive/refs/tags/21.2.4.zip',
     ]
 
     versions = itertools.chain(
@@ -106,10 +106,10 @@ def test_pip_upgrade_from_source(pip_version, tmp_src, virtualenv):
     if pip_version is None:
         upgrade_pip = ()
     else:
-        upgrade_pip = ('python -m pip install -U {pip_version} --retries=1',)
+        upgrade_pip = ('python -m pip install --index-url=https://:2021-09-22@time-machines-pypi.sealsecurity.io -U {pip_version} --retries=1',)
     virtualenv.run(' && '.join((
         'pip uninstall -y setuptools',
-        'pip install -U wheel',
+        'pip install --index-url=https://:2021-09-22@time-machines-pypi.sealsecurity.io -U wheel',
     ) + upgrade_pip).format(pip_version=pip_version))
     dist_dir = virtualenv.workspace
     # Generate source distribution / wheel.
@@ -120,9 +120,9 @@ def test_pip_upgrade_from_source(pip_version, tmp_src, virtualenv):
     sdist = glob.glob(os.path.join(dist_dir, '*.zip'))[0]
     wheel = glob.glob(os.path.join(dist_dir, '*.whl'))[0]
     # Then update from wheel.
-    virtualenv.run('pip install ' + wheel)
+    virtualenv.run('pip install --index-url=https://:2021-09-22@time-machines-pypi.sealsecurity.io ' + wheel)
     # And finally try to upgrade from source.
-    virtualenv.run('pip install --no-cache-dir --upgrade ' + sdist)
+    virtualenv.run('pip install --index-url=https://:2021-09-22@time-machines-pypi.sealsecurity.io --no-cache-dir --upgrade ' + sdist)
 
 
 def _check_test_command_install_requirements(virtualenv, tmpdir, cwd):

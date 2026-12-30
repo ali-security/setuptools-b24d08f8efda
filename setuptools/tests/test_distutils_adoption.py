@@ -41,6 +41,9 @@ def find_distutils(venv, imports='distutils', env=None, **kwargs):
     cmd = ['python', '-c', py_cmd]
     if platform.system() == 'Windows':
         env['SYSTEMROOT'] = os.environ['SYSTEMROOT']
+        if IS_PYPY:
+            # a PyPy venv python.exe finds libpypy3-c.dll only via PATH
+            env['PATH'] = os.environ['PATH']
     return popen_text(venv.run)(cmd, env=env, **kwargs)
 
 
