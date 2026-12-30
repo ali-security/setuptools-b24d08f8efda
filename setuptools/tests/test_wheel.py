@@ -20,7 +20,7 @@ from jaraco import path
 from pkg_resources import Distribution, PathMetadata, PY_MAJOR
 from setuptools.extern.packaging.utils import canonicalize_name
 from setuptools.extern.packaging.tags import parse_tag
-from setuptools.wheel import Wheel
+from setuptools.wheel import Wheel, _resolve_namespace_dir
 
 from .contexts import tempdir
 from .textwrap import DALS
@@ -581,3 +581,57 @@ def test_wheel_is_compatible(monkeypatch):
     monkeypatch.setattr('setuptools.wheel.sys_tags', sys_tags)
     assert Wheel(
         'onnxruntime-0.1.2-cp36-cp36m-manylinux1_x86_64.whl').is_compatible()
+
+
+@pytest.mark.parametrize(
+    "mod",
+    [
+        pytest.param('/tmp/outside', id='posix_absolute'),
+        pytest.param(r'C:\Windows', id='drive_qualified'),
+        pytest.param(r'\\server\share', id='unc'),
+        pytest.param('foo/../../evil', id='separators'),
+        pytest.param('..', id='parent'),
+        pytest.param('', id='empty'),
+    ],
+)
+def test_namespace_package_escape(tmp_path, mod):
+    """
+    A namespace entry that is not a dotted module name must be rejected
+    rather than resolved as a path (GHSA-xmj3-9gf7-h52w).
+    """
+    with pytest.raises(ValueError, match='invalid namespace package name'):
+        _resolve_namespace_dir(str(tmp_path), mod)
+
+
+def test_namespace_package_resolves_dotted_name(tmp_path):
+    expected = tmp_path / 'ns' / 'pkg'
+    assert _resolve_namespace_dir(str(tmp_path), 'ns.pkg') == str(expected)
+
+
+def test_install_as_egg_rejects_namespace_escape(tmp_path):
+    """
+    An attacker-controlled ``namespace_packages.txt`` must not create files
+    outside the destination egg directory.
+    """
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    dest = tmp_path / 'destination'
+
+    whl = tmp_path / 'demo_pkg-1.0-py3-none-any.whl'
+    dist_info = 'demo_pkg-1.0.dist-info'
+    with zipfile.ZipFile(str(whl), 'w') as zf:
+        zf.writestr(
+            f'{dist_info}/WHEEL',
+            'Wheel-Version: 1.0\nGenerator: test\n'
+            'Root-Is-Purelib: true\nTag: py3-none-any\n',
+        )
+        zf.writestr(
+            f'{dist_info}/METADATA',
+            'Metadata-Version: 2.1\nName: demo-pkg\nVersion: 1.0\n',
+        )
+        zf.writestr(f'{dist_info}/namespace_packages.txt', f'{outside}\n')
+
+    with pytest.raises(ValueError, match='invalid namespace package name'):
+        Wheel(str(whl)).install_as_egg(str(dest))
+
+    assert not (outside / '__init__.py').exists()
