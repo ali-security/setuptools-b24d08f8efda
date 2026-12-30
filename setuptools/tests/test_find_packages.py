@@ -4,6 +4,7 @@ import sys
 import shutil
 import tempfile
 import platform
+import unicodedata
 
 import pytest
 
@@ -103,6 +104,39 @@ class TestFindPackages:
         packages = find_packages(self.dist_dir, exclude=('pkg',))
         assert packages == ['pkg.subpkg']
 
+    def test_exclude_unicode_normalization(self):
+        """
+        An ``exclude`` pattern authored NFC must exclude a package directory
+        whose on-disk name is NFD. The two spell the same name, so otherwise
+        the package is published despite the exclusion.
+
+        Regression test for GHSA-h35f-9h28-mq5c.
+        """
+        nfc = unicodedata.normalize('NFC', 'café')
+        nfd = unicodedata.normalize('NFD', 'café')
+        assert nfc != nfd  # the two byte forms genuinely differ
+        # the package directory exists on disk under its decomposed name ...
+        pkg_dir = self._mkdir(nfd, self.dist_dir)
+        self._touch('__init__.py', pkg_dir)
+        # ... and is excluded by the composed form.
+        packages = find_packages(self.dist_dir, exclude=(nfc,))
+        assert not [p for p in packages if unicodedata.normalize('NFC', p) == nfc]
+
+    def test_include_unicode_normalization(self):
+        """
+        An ``include`` pattern authored NFC must match a package directory
+        whose on-disk name is NFD, consistently with ``exclude``.
+
+        Regression test for GHSA-h35f-9h28-mq5c.
+        """
+        nfc = unicodedata.normalize('NFC', 'café')
+        nfd = unicodedata.normalize('NFD', 'café')
+        assert nfc != nfd  # the two byte forms genuinely differ
+        pkg_dir = self._mkdir(nfd, self.dist_dir)
+        self._touch('__init__.py', pkg_dir)
+        packages = find_packages(self.dist_dir, include=(nfc,))
+        assert [unicodedata.normalize('NFC', p) for p in packages] == [nfc]
+
     def test_include_excludes_other(self):
         """
         If include is specified, other packages should be excluded.
@@ -172,6 +206,22 @@ class TestFindPackages:
         packages = find_namespace_packages(
             self.dist_dir, exclude=['docs', 'pkg.subpkg.assets'])
         self._assert_packages(packages, ['pkg', 'pkg.nspkg', 'pkg.subpkg'])
+
+    def test_pep420_ns_package_exclude_unicode_normalization(self):
+        """
+        ``find_namespace_packages`` shares the ``exclude`` matching: an NFC
+        pattern must drop a namespace package whose on-disk name is NFD.
+
+        Regression test for GHSA-h35f-9h28-mq5c.
+        """
+        nfc = unicodedata.normalize('NFC', 'café')
+        nfd = unicodedata.normalize('NFD', 'café')
+        assert nfc != nfd  # the two byte forms genuinely differ
+        self._mkdir(nfd, self.dist_dir)
+        packages = find_namespace_packages(self.dist_dir, exclude=['docs', nfc])
+        assert not [p for p in packages if unicodedata.normalize('NFC', p) == nfc]
+        self._assert_packages(
+            packages, ['pkg', 'pkg.nspkg', 'pkg.subpkg', 'pkg.subpkg.assets'])
 
     def test_pep420_ns_package_no_non_package_dirs(self):
         shutil.rmtree(self.docs_dir)

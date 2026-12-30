@@ -18,6 +18,7 @@ from setuptools.extension import Extension
 from setuptools.dist import Distribution
 from setuptools.depends import Require
 from . import monkey
+from . import unicode_utils
 
 
 __all__ = [
@@ -106,7 +107,18 @@ class PackageFinder:
         Given a list of patterns, return a callable that will be true only if
         the input matches at least one of the patterns.
         """
-        return lambda name: any(fnmatchcase(name, pat=pat) for pat in patterns)
+        # Match in a single Unicode normalization form. Package and module
+        # names are built from directory entries read off disk (NFD on macOS
+        # APFS/HFS+) while the patterns come from the configuration (typically
+        # NFC), so the two can spell the same name yet differ byte-for-byte,
+        # letting an ``exclude`` silently fail (GHSA-h35f-9h28-mq5c).
+        patterns = [unicode_utils.normalize(pat) for pat in patterns]
+
+        def _filter(name):
+            name = unicode_utils.normalize(name)
+            return any(fnmatchcase(name, pat=pat) for pat in patterns)
+
+        return _filter
 
 
 class PEP420PackageFinder(PackageFinder):
